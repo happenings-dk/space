@@ -69,6 +69,41 @@ struct SpaceReport: Codable, Equatable, Sendable {
     }
 }
 
+struct AppUpdateStatus: Equatable, Sendable {
+    let currentVersion: String
+    let latestVersion: String?
+    let downloadURL: URL?
+    let releasePageURL: URL?
+    let feedURL: URL?
+    let githubRepository: String?
+    let assetName: String?
+    let checkedAt: Date?
+    let error: String?
+
+    var isConfigured: Bool {
+        feedURL != nil || githubRepository != nil
+    }
+
+    var isUpdateAvailable: Bool {
+        guard let latestVersion else {
+            return false
+        }
+        return VersionComparison.isVersion(currentVersion, olderThan: latestVersion)
+    }
+
+    static let empty = AppUpdateStatus(
+        currentVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0",
+        latestVersion: nil,
+        downloadURL: nil,
+        releasePageURL: nil,
+        feedURL: nil,
+        githubRepository: nil,
+        assetName: nil,
+        checkedAt: nil,
+        error: nil
+    )
+}
+
 struct ScanTarget: Sendable {
     var name: String
     var category: String
@@ -96,5 +131,33 @@ enum ByteFormatStyle {
         formatter.isAdaptive = true
         formatter.includesActualByteCount = false
         return formatter.string(fromByteCount: bytes)
+    }
+}
+
+enum VersionComparison {
+    static func isVersion(_ lhs: String, olderThan rhs: String) -> Bool {
+        compare(lhs, rhs) == .orderedAscending
+    }
+
+    private static func compare(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        let lhsParts = numericParts(lhs)
+        let rhsParts = numericParts(rhs)
+        let count = max(lhsParts.count, rhsParts.count)
+
+        for index in 0..<count {
+            let left = index < lhsParts.count ? lhsParts[index] : 0
+            let right = index < rhsParts.count ? rhsParts[index] : 0
+            if left < right { return .orderedAscending }
+            if left > right { return .orderedDescending }
+        }
+
+        return .orderedSame
+    }
+
+    private static func numericParts(_ version: String) -> [Int] {
+        version
+            .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            .split { !$0.isNumber }
+            .compactMap { Int($0) }
     }
 }

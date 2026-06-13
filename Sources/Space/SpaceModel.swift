@@ -16,6 +16,10 @@ final class SpaceModel {
     private let cache: SpaceReportCache
     var state: ScanState = .idle
     var isRefreshing = false
+    var isCheckingForUpdates = false
+    var isInstallingUpdate = false
+    var appUpdate: AppUpdateStatus = .empty
+    var lastError: String?
 
     init(scanner: DiskScanner = DiskScanner(), cache: SpaceReportCache = SpaceReportCache()) {
         self.scanner = scanner
@@ -41,6 +45,7 @@ final class SpaceModel {
         guard !isRefreshing else { return }
 
         isRefreshing = true
+        lastError = nil
         if case .loaded = state {
             // Keep the current report visible while refreshing.
         } else {
@@ -67,8 +72,49 @@ final class SpaceModel {
                 state = .loaded(report)
             } catch {
                 state = .failed(error.localizedDescription)
+                lastError = error.localizedDescription
             }
             isRefreshing = false
+        }
+    }
+
+    func checkForUpdates() {
+        guard !isCheckingForUpdates else { return }
+
+        isCheckingForUpdates = true
+        Task {
+            appUpdate = await AppUpdateStore().load()
+            if let error = appUpdate.error {
+                lastError = error
+            }
+            isCheckingForUpdates = false
+        }
+    }
+
+    func openAppRelease() {
+        guard let url = appUpdate.releasePageURL ?? appUpdate.downloadURL else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    func installAppUpdate() {
+        let update = appUpdate
+        guard update.isUpdateAvailable, update.downloadURL != nil else {
+            return
+        }
+
+        isInstallingUpdate = true
+        lastError = nil
+        Task.detached(priority: .userInitiated) {
+            do {
+                try AppUpdater.install(update: update)
+            } catch {
+                await MainActor.run {
+                    self.lastError = error.localizedDescription
+                    self.isInstallingUpdate = false
+                }
+            }
         }
     }
 
@@ -79,6 +125,10 @@ final class SpaceModel {
     func copyCommand(_ command: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(command, forType: .string)
+    }
+
+    func quit() {
+        NSApplication.shared.terminate(nil)
     }
 }
 

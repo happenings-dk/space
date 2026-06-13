@@ -16,8 +16,12 @@ struct SpacePopover: View {
             case let .loaded(report):
                 ReportView(
                     report: report,
+                    appUpdate: model.appUpdate,
+                    isInstallingUpdate: model.isInstallingUpdate,
                     reveal: model.reveal,
-                    copyCommand: model.copyCommand
+                    copyCommand: model.copyCommand,
+                    installAppUpdate: model.installAppUpdate,
+                    openAppRelease: model.openAppRelease
                 )
             case let .failed(message):
                 FailureView(message: message, refresh: model.refresh)
@@ -29,6 +33,7 @@ struct SpacePopover: View {
             if case .idle = model.state {
                 model.refresh()
             }
+            model.checkForUpdates()
         }
     }
 }
@@ -50,8 +55,8 @@ struct HeaderView: View {
 
             ProgressView()
                 .controlSize(.small)
-                .opacity(model.isRefreshing ? 1 : 0)
-                .accessibilityLabel("Refreshing")
+                .opacity(model.isRefreshing || model.isCheckingForUpdates || model.isInstallingUpdate ? 1 : 0)
+                .accessibilityLabel("Working")
 
             Button("Refresh", systemImage: "arrow.clockwise", action: model.refresh)
                 .labelStyle(.iconOnly)
@@ -59,12 +64,28 @@ struct HeaderView: View {
                 .disabled(model.isScanning)
                 .help("Refresh disk usage")
 
-            Button("Quit", systemImage: "power") {
-                NSApplication.shared.terminate(nil)
+            Menu {
+                Button("Check for Updates", action: model.checkForUpdates)
+                    .disabled(model.isCheckingForUpdates)
+                if model.appUpdate.isUpdateAvailable, model.appUpdate.downloadURL != nil {
+                    Button("Install App Update", action: model.installAppUpdate)
+                        .disabled(model.isInstallingUpdate)
+                }
+                if model.appUpdate.releasePageURL != nil || model.appUpdate.downloadURL != nil {
+                    Button("Open App Release", action: model.openAppRelease)
+                }
+                Divider()
+                SettingsLink {
+                    Text("Settings")
+                }
+                Divider()
+                Button("Quit Space", action: model.quit)
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
-            .labelStyle(.iconOnly)
+            .menuStyle(.button)
             .buttonStyle(.bordered)
-            .help("Quit Space")
+            .help("More")
         }
     }
 }
@@ -121,13 +142,23 @@ struct FailureView: View {
 
 struct ReportView: View {
     let report: SpaceReport
+    let appUpdate: AppUpdateStatus
+    let isInstallingUpdate: Bool
     let reveal: (CleanupCandidate) -> Void
     let copyCommand: (String) -> Void
+    let installAppUpdate: () -> Void
+    let openAppRelease: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VolumeOverview(report: report)
+                AppUpdateView(
+                    update: appUpdate,
+                    isInstallingUpdate: isInstallingUpdate,
+                    installAppUpdate: installAppUpdate,
+                    openAppRelease: openAppRelease
+                )
                 SuggestionsSummary(report: report)
                 CandidateList(
                     candidates: report.largestCandidates,
@@ -184,6 +215,125 @@ struct VolumeOverview: View {
         case ..<0.08: .red
         case ..<0.15: .orange
         default: .green
+        }
+    }
+}
+
+struct AppUpdateView: View {
+    let update: AppUpdateStatus
+    let isInstallingUpdate: Bool
+    let installAppUpdate: () -> Void
+    let openAppRelease: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "app.badge")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("Space \(update.currentVersion)")
+                        .font(.headline)
+                    VersionBadge(status: badgeStatus)
+                }
+
+                Text(detailText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+
+            if update.isUpdateAvailable, update.downloadURL != nil {
+                Button("Install", systemImage: "arrow.down.app", action: installAppUpdate)
+                    .disabled(isInstallingUpdate)
+            } else if update.releasePageURL != nil || update.downloadURL != nil {
+                Button("Release", systemImage: "safari", action: openAppRelease)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .padding(12)
+        .background(.quaternary.opacity(0.8), in: .rect(cornerRadius: 8))
+        .help(helpText)
+    }
+
+    private var badgeStatus: VersionBadge.Status {
+        if update.isUpdateAvailable {
+            return .needsUpdate
+        }
+        if update.latestVersion == nil {
+            return .unknown
+        }
+        return .current
+    }
+
+    private var detailText: String {
+        if let latestVersion = update.latestVersion {
+            return "Latest release \(latestVersion)"
+        }
+        if let githubRepository = update.githubRepository {
+            return "Checking \(githubRepository)"
+        }
+        if !update.isConfigured {
+            return "No update source configured"
+        }
+        return update.error ?? "Update status unavailable"
+    }
+
+    private var helpText: String {
+        if let downloadURL = update.downloadURL, update.isUpdateAvailable {
+            return downloadURL.absoluteString
+        }
+        if let error = update.error {
+            return error
+        }
+        return update.feedURL?.absoluteString ?? "~/.space/update-feed-url"
+    }
+}
+
+struct VersionBadge: View {
+    enum Status {
+        case current
+        case needsUpdate
+        case unknown
+    }
+
+    let status: Status
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14), in: .capsule)
+            .foregroundStyle(color)
+    }
+
+    private var text: String {
+        switch status {
+        case .current:
+            "Current"
+        case .needsUpdate:
+            "Update"
+        case .unknown:
+            "Check"
+        }
+    }
+
+    private var color: Color {
+        switch status {
+        case .current:
+            .green
+        case .needsUpdate:
+            .orange
+        case .unknown:
+            .secondary
         }
     }
 }

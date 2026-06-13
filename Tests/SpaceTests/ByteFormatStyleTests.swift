@@ -84,4 +84,43 @@ struct ByteFormatStyleTests {
         #expect((sizes[first.standardizedFileURL.path] ?? 0) > 0)
         #expect((sizes[second.standardizedFileURL.path] ?? 0) > 0)
     }
+
+    @Test
+    func versionComparisonHandlesPrefixedTags() {
+        #expect(VersionComparison.isVersion("0.1.0", olderThan: "v0.2.0"))
+        #expect(!VersionComparison.isVersion("0.2.0", olderThan: "v0.2.0"))
+        #expect(!VersionComparison.isVersion("1.0.0", olderThan: "0.9.9"))
+    }
+
+    @Test
+    func githubReleaseParserSelectsSpaceZipAsset() throws {
+        let json = """
+        {
+          "tag_name": "v0.2.0",
+          "html_url": "https://github.com/happenings-dk/space/releases/tag/v0.2.0",
+          "assets": [
+            {
+              "name": "notes.txt",
+              "browser_download_url": "https://example.com/notes.txt"
+            },
+            {
+              "name": "Space-0.2.0.zip",
+              "browser_download_url": "https://example.com/Space-0.2.0.zip"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let status = try AppUpdateStore.parseGitHubRelease(
+            data: json,
+            currentVersion: "0.1.0",
+            repository: "happenings-dk/space",
+            checkedAt: Date()
+        )
+
+        #expect(status.latestVersion == "0.2.0")
+        #expect(status.assetName == "Space-0.2.0.zip")
+        #expect(status.isUpdateAvailable)
+        #expect(status.downloadURL?.absoluteString == "https://example.com/Space-0.2.0.zip")
+    }
 }
