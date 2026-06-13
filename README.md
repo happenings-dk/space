@@ -4,6 +4,26 @@ Space is a small macOS menu-bar utility that shows disk capacity and suggests pl
 
 Space caches the last report locally, so the popover can show useful numbers immediately on startup while a fresh scan runs in the background.
 
+## How It Works
+
+```mermaid
+flowchart TD
+    A[Space menu bar app] --> B[Load cached report]
+    A --> C[Scan local disk metadata]
+    C --> D[Volume free/used space]
+    C --> E[Cleanup candidates]
+    E --> F[Reveal in Finder]
+    E --> G[Copy prune command]
+    A --> H[Check app updates]
+    H --> I[GitHub releases/latest]
+    H --> J[Optional JSON feed]
+    I --> K{Newer version?}
+    J --> K
+    K -- yes --> L[Download release zip]
+    L --> M[Replace Space.app]
+    K -- no --> N[Show current]
+```
+
 ## Privacy
 
 Space does not collect secrets. It reads local filesystem metadata to estimate disk usage, caches the last report in the user's cache directory, and only opens Finder, copies cleanup commands, or installs app updates when requested. For updates, Space checks the configured GitHub release endpoint or optional JSON feed.
